@@ -1,0 +1,21 @@
+[dependency-groups]
+runtime = [
+    "Django==5.2.19",
+    "djangorestframework==3.18.3",
+    "psycopg[binary]==3.3.9",
+    "neo4j==6.4.1",
+    "pyotp==2.12.2",
+    "cryptography==50.0.2",
+]
+test = [
+    { include-group = "runtime" },
+    "pytest==9.2.0",
+    "pytest-django==4.14.0",
+]
+
+[tool.pytest.ini_options]
+addopts = "--ds=backend.aura_health_hub.settings"
+required_plugins = ["pytest-django==4.14.0"]
+testpaths = ["tests"]
+pythonpath = [".."]
+markers = ["live_databases: uses disposable PostgreSQL and Neo4j servers"]
