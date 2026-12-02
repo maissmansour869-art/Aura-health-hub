@@ -73,8 +73,73 @@ def test_error_contract_and_routes_before_credentials():
     assert reply.data["error"]["code"] == "TOKEN_INVALID"
     assert reply.data["error"]["request_id"] == reply["X-Request-ID"]
     assert reply["WWW-Authenticate"] == "Bearer"
+    assert client.get("/api/v1/auth/me/").status_code == 401
     assert client.post("/api/v1/audit-logs/", {}, format="json").status_code == 405
     assert client.put("/api/v1/audit-logs/", {}, format="json").status_code == 405
+
+
+# Verify that the current-user endpoint exposes assigned roles only after MFA.
+@pytest.mark.live_databases
+def test_current_user_identity_requires_active_session(installation):
+    root = _as_user("root@example.invalid")
+    root_identity = root.get("/api/v1/auth/me/")
+    assert root_identity.status_code == 200 and root_identity.data["roles"] == ["System Administrator"]
+    assert root_identity.data["tenant_uuid"] is None and root_identity.data["patient_uuid"] is None
+
+    tenant = _tenant(root, "Role Clinic")
+    roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
+    email = "multi-role@example.invalid"
+    created = root.post("/api/v1/users/", {
+        "tenant_uuid": tenant, "email": email, "full_name": "Dual Role",
+        "password": "test-initial-password", "role_ids": [roles["Doctor"], roles["Tenant Administrator"]],
+    }, format="json")
+    assert created.status_code == 201
+    credentials = {"email": email, "password": "test-initial-password"}
+    pending = APIClient()
+    login = pending.post("/api/v1/auth/login/", credentials, format="json")
+    assert set(login.data) == {"token", "mfa_required", "expires_at"}
+    pending.credentials(HTTP_AUTHORIZATION="Bearer " + login.data["token"])
+    denied = pending.get("/api/v1/auth/me/")
+    assert denied.status_code == 403 and denied.data["error"]["code"] == "MFA_REQUIRED"
+    assert "roles" not in denied.data
+
+    active = _as_user(email)
+    identity = active.get("/api/v1/auth/me/")
+    assert identity.status_code == 200
+    assert identity.data == {
+        "public_uuid": created.data["public_uuid"], "full_name": "Dual Role",
+        "roles": ["Doctor", "Tenant Administrator"], "patient_uuid": None,
+        "tenant_uuid": tenant, "tenant_name": "Role Clinic", "tenant_type": "Clinic",
+    }
+    assert identity["Cache-Control"] == "no-store"
+    assert active.post("/api/v1/auth/logout/", {}, format="json").status_code == 204
+    assert active.get("/api/v1/auth/me/").status_code == 401
+
+
+# Verify that public audit filters intersect with existing facility authorization.
+@pytest.mark.live_databases
+def test_audit_public_uuid_filters_preserve_scope(installation):
+    root = _as_user("root@example.invalid")
+    alpha = _tenant(root, "Audit Alpha")
+    beta = _tenant(root, "Audit Beta")
+    roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
+    alice = _staff(root, roles["Tenant Administrator"], "audit-alpha@example.invalid", alpha)
+    bob = _staff(root, roles["Tenant Administrator"], "audit-beta@example.invalid", beta)
+    manager = _as_user("audit-alpha@example.invalid")
+    _as_user("audit-beta@example.invalid")
+    base = "/api/v1/audit-logs/"
+    for filters in ({"tenant_uuid": alpha}, {"user_uuid": alice}, {
+        "tenant_uuid": alpha, "user_uuid": alice, "action": "LOGIN_SUCCESS",
+    }):
+        response = root.get(base, filters)
+        assert response.status_code == 200 and response.data
+        assert all(row["tenant_uuid"] == alpha and row["user_uuid"] == alice for row in response.data)
+    outside = manager.get(base, {"tenant_uuid": beta, "user_uuid": bob})
+    assert outside.status_code == 200 and outside.data == []
+    assert manager.get(base, {"user_uuid": bob}).data == []
+    assert root.get(base, {"tenant_uuid": beta, "user_uuid": alice}).data == []
+    invalid = root.get(base, {"user_uuid": "invalid"})
+    assert invalid.status_code == 422 and invalid.data["error"]["code"] == "VALIDATION_FAILED"
 
 
 @pytest.mark.live_databases
@@ -175,6 +240,9 @@ def test_administration_and_national_index_through_rest(installation, monkeypatc
     assert outsider.post(path + "account/", patient_credentials, format="json").status_code == 404
     assert admin.post(path + "account/", patient_credentials, format="json").status_code == 201
     patient = _as_user("patient@example.invalid", mfa=False)
+    own_identity = patient.get("/api/v1/auth/me/")
+    assert own_identity.status_code == 200
+    assert own_identity.data["patient_uuid"] == public_uuid and own_identity.data["roles"] == ["Patient"]
     assert patient.get(path).status_code == 200
     assert patient.get(f"/api/v1/patients/{uuid4()}/").status_code == 403
     assert patient.post("/api/v1/patients/search/", {"full_name": payload["full_name"]}, format="json").status_code == 403
@@ -327,3 +395,123 @@ def test_fifty_concurrent_national_index_searches(installation):
         slowest = max(pool.map(find, jobs))
     print(f"NFR-01 slowest of 50 concurrent API searches: {slowest:.3f}s")
     assert slowest <= 3, f"NFR-01 exceeded 3 seconds: {slowest:.3f}s"
+
+
+@pytest.mark.live_databases
+def test_duplicate_review_is_scoped_current_and_cannot_override_identifiers(installation, monkeypatch):
+    """Require a current review by the submitting doctor for the unchanged registration."""
+    import time
+    from django.core import signing
+
+    root = _as_user("root@example.invalid")
+    alpha = _tenant(root, "Review Alpha")
+    beta = _tenant(root, "Review Beta")
+    roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
+    for email, tenant in (("review@example.invalid", alpha), ("other-review@example.invalid", alpha),
+                          ("outside-review@example.invalid", beta)):
+        _staff(root, roles["Doctor"], email, tenant)
+    doctor = _as_user("review@example.invalid")
+    other_doctor = _as_user("other-review@example.invalid")
+    outsider = _as_user("outside-review@example.invalid")
+    endpoint = "/api/v1/patients/"
+    identifier = {"id_type": "passport", "id_value": str(uuid4())}
+    fields = {"full_name": "Shared Review Name", "date_of_birth": "1994-06-05",
+              "gender": "female", "phone": "555-0151"}
+    existing_body = fields | {"identifiers": [identifier]}
+    created = doctor.post(endpoint, existing_body, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+    assert created.status_code == 201
+    existing = created.data["public_uuid"]
+    key = str(uuid4())
+
+    duplicate = doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=key)
+    assert duplicate.status_code == 409
+    assert duplicate.data["error"]["details"][0]["public_uuid"] == existing
+    assert duplicate["Cache-Control"] == "no-store"
+    token = duplicate["Duplicate-Review-Token"]
+    assert doctor.get(endpoint + existing + "/").status_code == 200
+    assert doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=key).status_code == 409
+
+    exact = doctor.post(endpoint, existing_body, format="json", HTTP_IDEMPOTENCY_KEY=key)
+    assert exact.status_code == 409 and exact.data["error"]["code"] == "DUPLICATE_PATIENT"
+    assert "Duplicate-Review-Token" not in exact
+    for client, body, retry_key, proof in (
+        (doctor, fields, key, token + "tampered"),
+        (doctor, fields, str(uuid4()), token),
+        (doctor, existing_body, key, token),
+        (other_doctor, fields, key, token),
+        (outsider, fields, key, token),
+    ):
+        reply = client.post(endpoint, body, format="json", HTTP_IDEMPOTENCY_KEY=retry_key,
+                            HTTP_DUPLICATE_REVIEW_TOKEN=proof)
+        assert reply.status_code == 400 and reply.data["error"]["code"] == "INVALID_DUPLICATE_REVIEW_TOKEN"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(signing.TimestampSigner, "timestamp",
+                      lambda self: signing.b62_encode(int(time.time()) - 601))
+        expired = doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=key)["Duplicate-Review-Token"]
+    reply = doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=key,
+                        HTTP_DUPLICATE_REVIEW_TOKEN=expired)
+    assert reply.status_code == 400 and reply.data["error"]["code"] == "EXPIRED_DUPLICATE_REVIEW_TOKEN"
+
+    new_identifier = {"id_type": "national_id", "id_value": str(uuid4())}
+    reviewed_body = fields | {"identifiers": [new_identifier]}
+    reviewed_key = str(uuid4())
+    reviewed = doctor.post(endpoint, reviewed_body, format="json", HTTP_IDEMPOTENCY_KEY=reviewed_key)
+    assert doctor.post(endpoint + existing + "/identifiers/", new_identifier, format="json").status_code == 201
+    became_exact = doctor.post(endpoint, reviewed_body, format="json", HTTP_IDEMPOTENCY_KEY=reviewed_key,
+                               HTTP_DUPLICATE_REVIEW_TOKEN=reviewed["Duplicate-Review-Token"])
+    assert became_exact.status_code == 409 and "Duplicate-Review-Token" not in became_exact
+    changed = doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=key,
+                          HTTP_DUPLICATE_REVIEW_TOKEN=token)
+    assert changed.status_code == 409 and changed["Duplicate-Review-Token"] != token
+    assert changed.data["error"]["details"][0]["public_uuid"] == existing
+    owner = installation.users.find_by_email("review@example.invalid")
+    assert installation.registry.find_registration(owner.tenant_id, owner.pk, key) is None
+    assert installation.registry.find_registration(owner.tenant_id, owner.pk, reviewed_key) is None
+
+
+@pytest.mark.live_databases
+def test_confirmed_duplicate_review_retries_one_uuid_and_audits_once(installation, monkeypatch):
+    """Resume a confirmed reservation after graph failure without consuming the review twice."""
+    from neo4j.exceptions import ServiceUnavailable
+    from backend.patient_management.repositories import PatientGraphRepository
+
+    root = _as_user("root@example.invalid")
+    tenant = _tenant(root, "Retry Review Clinic")
+    roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
+    _staff(root, roles["Doctor"], "review-retry@example.invalid", tenant)
+    doctor = _as_user("review-retry@example.invalid")
+    endpoint = "/api/v1/patients/"
+    fields = {"full_name": "Another Shared Name", "date_of_birth": "1994-06-05",
+              "gender": "female", "phone": "555-0152"}
+    first = doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+    assert first.status_code == 201
+    key = str(uuid4())
+    warning = doctor.post(endpoint, fields, format="json", HTTP_IDEMPOTENCY_KEY=key)
+    assert warning.status_code == 409
+    headers = {"HTTP_IDEMPOTENCY_KEY": key, "HTTP_DUPLICATE_REVIEW_TOKEN": warning["Duplicate-Review-Token"]}
+
+    def graph_unavailable(*args):
+        """Fail the isolated graph write after the SQL reservation."""
+        raise ServiceUnavailable("synthetic graph outage")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PatientGraphRepository, "apply_projection", graph_unavailable)
+        failed = doctor.post(endpoint, fields, format="json", **headers)
+    assert failed.status_code == 503
+    owner = installation.users.find_by_email("review-retry@example.invalid")
+    reserved = installation.registry.find_registration(owner.tenant_id, owner.pk, key)
+    assert reserved.graph_synced_revision == 0
+    completed = doctor.post(endpoint, fields, format="json", **headers)
+    assert completed.status_code == 201
+    public_uuid = completed.data["public_uuid"]
+    assert public_uuid == str(reserved.public_uuid) and public_uuid != first.data["public_uuid"]
+    assert installation.patient_management.get_patient(public_uuid)["public_uuid"] == public_uuid
+    replay = doctor.post(endpoint, fields, format="json", **headers)
+    assert replay.status_code == 201 and replay.data["public_uuid"] == public_uuid
+    attempted_reuse = doctor.post(endpoint, fields, format="json", **(headers | {"HTTP_IDEMPOTENCY_KEY": str(uuid4())}))
+    assert attempted_reuse.status_code == 400
+    for action in ("PATIENT_DUPLICATE_REVIEW_CONFIRMED", "PATIENT_CREATED"):
+        assert len(installation.audit.repository.list_events(
+            tenant_id=owner.tenant_id, user_id=owner.pk, action=action, entity_id=public_uuid,
+        )) == 1

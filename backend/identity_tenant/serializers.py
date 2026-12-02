@@ -3,7 +3,7 @@
 from rest_framework import serializers
 
 from backend.api.serializers import InputSerializer, IntegerInput, TextInput
-from .types import TenantType
+from .models import TenantType
 
 
 class LoginInput(InputSerializer):
@@ -28,6 +28,18 @@ class LoginOutput(SessionOutput):
     last_activity_at = None
     token = serializers.CharField()
     mfa_required = serializers.BooleanField()
+
+
+class CurrentUserOutput(serializers.Serializer):
+    """Render the public identity supplied by the account service."""
+
+    public_uuid = serializers.UUIDField()
+    full_name = serializers.CharField(allow_null=True)
+    tenant_uuid = serializers.UUIDField(allow_null=True)
+    tenant_name = serializers.CharField(allow_null=True)
+    tenant_type = serializers.CharField(allow_null=True)
+    patient_uuid = serializers.UUIDField(allow_null=True)
+    roles = serializers.ListField(child=serializers.CharField())
 
 
 class MfaEnrollmentOutput(serializers.Serializer):

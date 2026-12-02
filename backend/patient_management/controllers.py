@@ -46,7 +46,10 @@ class PatientRegistrationController(Sprint1View):
         retry_key = self.public_uuid(request.headers.get("Idempotency-Key"))
         data = self.validate(RegistrationInput, request.data)
         identifiers = [(item["id_type"], item["id_value"]) for item in data.pop("identifiers")]
-        patient_uuid = self.accounts().register_patient(request.user, retry_key, data, identifiers, self.ip(request))
+        patient_uuid = self.accounts().register_patient(
+            request.user, retry_key, data, identifiers, self.ip(request),
+            review_token=request.headers.get("Duplicate-Review-Token"),
+        )
         payload = RegisteredPatientOutput({"public_uuid": patient_uuid}).data
         return Response(payload, status=status.HTTP_201_CREATED)
 

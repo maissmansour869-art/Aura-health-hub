@@ -6,6 +6,7 @@ import warnings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS
 
+from backend.access_control.services import AccessService
 from backend.aura_health_hub.errors import ServiceError
 from backend.identity_tenant.services import AccountService
 
@@ -22,10 +23,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         """Run the bootstrap service without echoing or logging the password."""
-        service = AccountService(using=options["database"])
+        using = options["database"]
         email = options["system_admin_email"]
         if not email:
-            service.roles.initialize_roles()
+            AccessService(using=using).initialize_roles()
             self.stdout.write("Sprint 1 roles initialized.")
             return
         try:
@@ -35,7 +36,7 @@ class Command(BaseCommand):
                 confirmation = getpass("Confirm initial password: ")
             if password != confirmation:
                 raise CommandError("Passwords do not match.")
-            service.bootstrap_system_admin(email, password)
+            AccountService(using=using).bootstrap_system_admin(email, password)
         except (ServiceError, GetPassWarning, EOFError) as exc:
             raise CommandError("Could not provision the initial system administrator.") from exc
         self.stdout.write("Initial system administrator created.")

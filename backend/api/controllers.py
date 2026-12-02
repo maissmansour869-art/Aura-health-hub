@@ -18,11 +18,11 @@ from backend.identity_tenant.services import AccountService, RequestLimits
 # Preserve the log category used for API error monitoring.
 logger = logging.getLogger("api.exceptions")
 ERROR_STATUSES = {
-    "INVALID_REQUEST": 400,
+    "INVALID_REQUEST": 400, "INVALID_DUPLICATE_REVIEW_TOKEN": 400, "EXPIRED_DUPLICATE_REVIEW_TOKEN": 400,
     "INVALID_CREDENTIALS": 401, "TOKEN_INVALID": 401, "SESSION_EXPIRED": 401, "MFA_CODE_INVALID": 401,
     "FORBIDDEN_ROLE": 403, "TENANT_SCOPE_VIOLATION": 403, "MFA_REQUIRED": 403,
     "NOT_FOUND": 404,
-    "DUPLICATE_PATIENT": 409, "IDENTIFIER_EXISTS": 409, "ALREADY_EXISTS": 409,
+    "DUPLICATE_PATIENT": 409, "DUPLICATE_REVIEW_CHANGED": 409, "IDENTIFIER_EXISTS": 409, "ALREADY_EXISTS": 409,
     "VALIDATION_FAILED": 422, "ACCOUNT_LOCKED": 423, "RATE_LIMITED": 429,
     "INTERNAL_ERROR": 500, "SERVICE_UNAVAILABLE": 503,
 }
@@ -87,6 +87,8 @@ def handle_exception(exc, context):
             from backend.patient_management.serializers import PatientOutput
 
             details = PatientOutput(details, many=True).data
+            if exc.duplicate_review_token is not None:
+                headers["Duplicate-Review-Token"] = exc.duplicate_review_token
         if code == "VALIDATION_FAILED":
             details = [
                 {"field": field, "message": message, "code": "invalid"}

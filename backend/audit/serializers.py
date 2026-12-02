@@ -11,6 +11,8 @@ class AuditQuery(InputSerializer):
     action = TextInput(required=False)
     entity = TextInput(required=False)
     outcome = TextInput(required=False)
+    tenant_uuid = serializers.UUIDField(required=False)
+    user_uuid = serializers.UUIDField(required=False)
     created_from = serializers.DateTimeField(required=False)
     created_until = serializers.DateTimeField(required=False)
 

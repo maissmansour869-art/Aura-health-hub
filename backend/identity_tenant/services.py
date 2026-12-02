@@ -14,6 +14,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import DEFAULT_DB_ALIAS, IntegrityError, OperationalError
@@ -25,11 +26,28 @@ from backend.access_control.services import AccessService
 from backend.audit.services import AuditService
 from backend.aura_health_hub.errors import ServiceError
 from backend.patient_management.services import IPatientManagement, PatientService
+from .models import TenantType
 from .repositories import (
     MfaCredentialRepository, PatientRegistryRepository, RateLimitRepository, SessionRepository, TenantRepository,
     UserAccountRepository, atomic_sql,
 )
-from .types import TenantType
+
+
+_DUPLICATE_REVIEW_SALT = "aura.patient.duplicate-review"
+_DUPLICATE_REVIEW_MAX_AGE = 600
+
+
+def _reviewed_candidates(token, binding):
+    """Validate a review token and recover the fingerprint of its candidates."""
+    try:
+        scope, fingerprint = signing.loads(token, salt=_DUPLICATE_REVIEW_SALT, max_age=_DUPLICATE_REVIEW_MAX_AGE)
+    except signing.SignatureExpired as exc:
+        raise ServiceError("EXPIRED_DUPLICATE_REVIEW_TOKEN", "The duplicate review has expired.") from exc
+    except (signing.BadSignature, TypeError, ValueError) as exc:
+        raise ServiceError("INVALID_DUPLICATE_REVIEW_TOKEN", "Invalid duplicate review token.") from exc
+    if scope != binding or not isinstance(fingerprint, str):
+        raise ServiceError("INVALID_DUPLICATE_REVIEW_TOKEN", "Invalid duplicate review token.")
+    return fingerprint
 
 
 def _policy(name):
@@ -128,6 +146,10 @@ class IAuth(Protocol):
         """List active sessions for the caller."""
         ...
 
+    def current_user(self, actor):
+        """Return the caller's public identity and assigned roles."""
+        ...
+
 
 class IAccounts(Protocol):
     """Tenant, user, and relational registry boundary."""
@@ -156,7 +178,7 @@ class IAccounts(Protocol):
         """Update or deactivate a scoped account."""
         ...
 
-    def register_patient(self, actor, retry_key, fields, identifiers, ip):
+    def register_patient(self, actor, retry_key, fields, identifiers, ip, *, review_token=None):
         """Register a national-index patient with stable identity across retries."""
         ...
 
@@ -324,6 +346,22 @@ class AccountService(IAuth, IAccounts):
         return [session for session in self.sessions.list_active_sessions(actor.user.pk, at=timezone.now())
                 if not session.mfa_pending]
 
+    def current_user(self, actor):
+        """Build the public identity from the authenticated account and its loaded relations."""
+        self.roles.require(actor)
+        user = actor.user
+        tenant = user.tenant
+        patient = user.patient
+        return {
+            "public_uuid": user.public_uuid,
+            "full_name": user.full_name,
+            "tenant_uuid": tenant.public_uuid if tenant else None,
+            "tenant_name": tenant.name if tenant else None,
+            "tenant_type": tenant.tenant_type if tenant else None,
+            "patient_uuid": patient.public_uuid if patient else None,
+            "roles": sorted(actor.roles),
+        }
+
     def _checked_session(self, digest, at):
         """Read a current session while the caller holds its user's row lock."""
         session = self.sessions.get_session(digest)
@@ -444,7 +482,7 @@ class AccountService(IAuth, IAccounts):
             raise ServiceError("ALREADY_EXISTS", "Account already exists.") from exc
         return user
 
-    def register_patient(self, actor, retry_key, fields, identifiers, ip):
+    def register_patient(self, actor, retry_key, fields, identifiers, ip, *, review_token=None):
         """Reserve the original request once and resume whichever revision needs confirmation."""
         self.roles.require_permission(actor, Permission.REGISTER_PATIENT)
         tenant_id = self.roles.facility(actor)
@@ -458,17 +496,25 @@ class AccountService(IAuth, IAccounts):
         user_id = actor.user.pk
         patient = self.registry.find_registration(tenant_id, user_id, retry_key)
         if patient is None:
+            scope = json.dumps([tenant_id, user_id, str(retry_key), digest])
+            binding = salted_hmac(_DUPLICATE_REVIEW_SALT, scope, algorithm="sha256").hexdigest()
+            reviewed = _reviewed_candidates(review_token, binding) if review_token is not None else None
             duplicates = self.patient_management.probable_duplicates(fields, identifiers)
             # A concurrent exact retry may have populated the graph while the lookup ran.
             patient = self.registry.find_registration(tenant_id, user_id, retry_key)
-            if patient is None and duplicates:
-                self._reject_duplicate_patients(duplicates, actor, ip)
             if patient is None:
+                self._check_duplicate_review(duplicates, identifiers, actor, ip, binding, reviewed)
                 try:
-                    patient = self.registry.reserve_patient(
-                        tenant_id=tenant_id, user_id=user_id, registration_key=retry_key,
-                        registration_request_hash=digest, identifiers=identifiers, **fields,
-                    )
+                    with atomic_sql(self.using):
+                        patient = self.registry.reserve_patient(
+                            tenant_id=tenant_id, user_id=user_id, registration_key=retry_key,
+                            registration_request_hash=digest, identifiers=identifiers, **fields,
+                        )
+                        if reviewed is not None:
+                            self.audit.record(
+                                "PATIENT_DUPLICATE_REVIEW_CONFIRMED", "Patient", patient.public_uuid, ip,
+                                user=actor.user,
+                            )
                 except IntegrityError:
                     patient = self.registry.find_registration(tenant_id, user_id, retry_key)
                     if patient is None:
@@ -533,12 +579,27 @@ class AccountService(IAuth, IAccounts):
                 failed += 1
         return len(pending) - failed, failed
 
-    def _reject_duplicate_patients(self, candidates, actor, ip):
+    def _check_duplicate_review(self, candidates, identifiers, actor, ip, binding, reviewed):
+        """Require current candidate approval without allowing reuse of any reserved identifier."""
+        if not candidates:
+            if reviewed is not None:
+                raise ServiceError("DUPLICATE_REVIEW_CHANGED", "The duplicate review results have changed.")
+            return
+        if any(self.registry.find_identifier(kind, value) for kind, value in identifiers):
+            self._reject_duplicate_patients(candidates, actor, ip)
+        snapshot = sorted((str(item["public_uuid"]), item["projection_revision"]) for item in candidates)
+        fingerprint = sha256(json.dumps(snapshot).encode()).hexdigest()
+        if reviewed != fingerprint:
+            token = signing.dumps([binding, fingerprint], salt=_DUPLICATE_REVIEW_SALT)
+            self._reject_duplicate_patients(candidates, actor, ip, review_token=token)
+
+    def _reject_duplicate_patients(self, candidates, actor, ip, *, review_token=None):
         """Audit each candidate disclosed in the registration conflict response."""
         with atomic_sql(self.using):
             for patient in candidates:
                 self.audit.record("VIEW_PATIENT", "Patient", patient["public_uuid"], ip, user=actor.user)
-        raise ServiceError("DUPLICATE_PATIENT", "Probable duplicate found.", candidates)
+        raise ServiceError("DUPLICATE_PATIENT", "Probable duplicate found.", candidates,
+                           duplicate_review_token=review_token)
 
     def _sync_patient(self, public_uuid, ip):
         """Confirm a committed SQL snapshot after the graph acknowledges its revision."""

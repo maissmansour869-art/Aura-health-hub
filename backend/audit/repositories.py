@@ -1,6 +1,7 @@
 """Append-only Audit persistence through the ISQL boundary."""
 
 from datetime import datetime
+from uuid import UUID
 
 from django.db import DEFAULT_DB_ALIAS
 
@@ -30,6 +31,7 @@ class AuditRepository:
         self, *, tenant_id: int | None, user_id: int | None = None, action: str | None = None,
         entity: str | None = None, entity_id: str | None = None, outcome: str | None = None,
         created_from: datetime | None = None, created_until: datetime | None = None,
+        tenant_uuid: UUID | None = None, user_uuid: UUID | None = None,
     ) -> list[AuditLogEntry]:
         """Return tenant-scoped events or an explicitly authorized global view."""
         filters = {
@@ -37,6 +39,7 @@ class AuditRepository:
                 ("tenant_id", tenant_id), ("user_id", user_id), ("action", action), ("entity", entity),
                 ("entity_id", entity_id), ("outcome", outcome), ("created_at__gte", created_from),
                 ("created_at__lte", created_until),
+                ("tenant__public_uuid", tenant_uuid), ("user__public_uuid", user_uuid),
             ) if value is not None
         }
         return list(self._events.select_related("tenant", "user").filter(**filters).order_by("-created_at", "-pk"))

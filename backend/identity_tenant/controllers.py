@@ -7,7 +7,7 @@ from backend.access_control.permissions import Permission, allows_pending_mfa
 from backend.api.controllers import Sprint1View
 from backend.api.serializers import InputSerializer
 from .serializers import (
-    AccountOutput, AccountUpdate, LoginInput, LoginOutput, MfaCodeInput, MfaEnrollmentOutput,
+    AccountOutput, AccountUpdate, CurrentUserOutput, LoginInput, LoginOutput, MfaCodeInput, MfaEnrollmentOutput,
     SessionOutput, StaffInput, TenantInput, TenantOutput, TenantUpdate,
 )
 
@@ -70,6 +70,15 @@ class SessionController(Sprint1View):
     def get(self, request):
         """List current session activity timestamps."""
         return Response(SessionOutput(self.accounts().list_sessions(request.user), many=True).data)
+
+
+class CurrentUserController(Sprint1View):
+    """Expose the public identity associated with a fully authenticated session."""
+
+    def get(self, request):
+        """Serialize the caller's public identity."""
+        identity = self.accounts().current_user(request.user)
+        return Response(CurrentUserOutput(identity).data)
 
 
 class TenantController(Sprint1View):

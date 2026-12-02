@@ -6,7 +6,13 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .types import TenantType
+
+class TenantType(models.TextChoices):
+    """Enumerate the four facility types supported by Sprint 1."""
+    HOSPITAL = "Hospital"
+    CLINIC = "Clinic"
+    PHARMACY = "Pharmacy"
+    INSURANCE = "Insurance"
 
 
 class Tenant(models.Model):
