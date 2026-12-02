@@ -1,0 +1,44 @@
+.shell { display: grid; grid-template-columns: 235px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100dvh; }
+.header { position: relative; z-index: 3; grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: .55rem; background: white; padding: .8rem 1.4rem; border-block-end: 1px solid var(--border); }
+.brandLink { color: inherit; text-decoration: none; }
+.sidebar { background: var(--nav); color: #e7effe; padding: 1rem .75rem; min-width: 0; }
+.roleName { display: flex; align-items: center; gap: .55rem; border-block-end: 1px solid #ffffff37; padding: .45rem .55rem .8rem; font-weight: 700; }
+.sidebar nav { display: grid; gap: .28rem; margin-block-start: .7rem; }
+.sidebar nav a { min-height: 44px; display: flex; align-items: center; gap: .58rem; border-radius: 6px; padding: .45rem .6rem; font-size: .88rem; line-height: 1.35; color: inherit; text-decoration: none; }
+.sidebar nav a:hover, .sidebar nav a[aria-current=page] { background: var(--accent); color: var(--ink); }
+.sidebar a:focus-visible { outline-color: #b6ccff; }
+.content { width: 100%; max-width: 1320px; margin-inline: auto; padding: clamp(.85rem, 3vw, 2.2rem); min-width: 0; }
+.content:focus { outline: none; }
+.hero { background: white; color: var(--ink); border: 1px solid var(--border); border-inline-start: 5px solid var(--primary); padding: 1.2rem 1.4rem; border-radius: var(--radius); display: flex; align-items: center; justify-content: space-between; gap: 1rem; box-shadow: var(--shadow); }
+.hero h1 { margin-block: .2rem .35rem; }
+.hero p { color: var(--muted); }
+.hero p:first-child { color: var(--primary); font-size: .85rem; font-weight: 700; }
+.heroIcon { display: grid; place-items: center; background: var(--accent); color: var(--primary); height: 66px; width: 66px; flex: none; border-radius: var(--radius); }
+.tiles, .pickGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.tile, .pick { min-width: 0; border: 1px solid var(--border); border-block-start: 3px solid var(--primary); background: white; color: var(--ink); border-radius: var(--radius-sm); text-decoration: none; display: flex; align-items: start; gap: .65rem; padding: .85rem; }
+.pick { align-items: center; font-size: .94rem; box-shadow: var(--shadow); }
+.tile:hover, .pick:hover { background: #f9fbff; outline: 1px solid var(--primary); }
+.tile span { display: grid; place-items: center; flex: none; background: var(--accent); color: var(--primary); border-radius: var(--radius-sm); padding: .5rem; }
+.tile p { font-size: .9rem; color: var(--muted); margin-block-start: .25rem; }
+.account { position: relative; }
+.account summary { cursor: pointer; list-style: none; }
+.account summary::-webkit-details-marker { display: none; }
+.accountSheet { min-width: min(230px, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem); position: absolute; inset-block-start: calc(100% + .45rem); inset-inline-end: 0; display: grid; gap: .25rem; padding: .48rem; background: white; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 14px 28px #14264925; }
+.accountSheet a { display: flex; align-items: center; gap: .55rem; padding: .5rem; min-height: 44px; border-radius: 4px; text-decoration: none; color: var(--ink); font-size: .9rem; }
+.accountSheet a:hover { background: var(--accent); }
+.accountSheet button { justify-content: start; }
+@media (max-width: 800px) {
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .sidebar { display: flex; gap: .55rem; flex-wrap: wrap; align-items: center; padding: .45rem .65rem; }
+  .roleName { border: 0; padding: .25rem; }
+  .sidebar nav { display: flex; flex-wrap: wrap; margin: 0; }
+}
+@media (max-width: 540px) {
+  .header { padding: .55rem .65rem; flex-wrap: wrap; }
+  .header :global(.brand small) { display: none; }
+  .header :global(.actions) { margin-inline-start: auto; }
+  .hero { padding: .85rem; }
+  .heroIcon { width: 43px; height: 43px; }
+  .heroIcon svg { width: 24px; }
+  .tiles { grid-template-columns: minmax(0, 1fr); }
+}

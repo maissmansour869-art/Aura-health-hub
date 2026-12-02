@@ -1,0 +1,28 @@
+.frame { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.header { display: flex; justify-content: space-between; align-items: center; padding: .8rem clamp(.8rem, 3vw, 2.4rem); background: white; border-block-end: 1px solid var(--border); gap: .6rem; }
+.main { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1fr); min-width: 0; }
+.art { background: var(--nav); color: white; display: grid; align-items: center; padding: clamp(1.3rem, 6vw, 6rem); position: relative; overflow: hidden; isolation: isolate; }
+.art::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: .55; background: linear-gradient(90deg, #bbcaff24 1px, transparent 1px), linear-gradient(#bbcaff24 1px, transparent 1px), radial-gradient(ellipse at 15% 15%, #3151a2, transparent 70%); background-size: 30px 30px, 30px 30px, auto; }
+.artBody { max-width: 27rem; display: grid; gap: .8rem; }
+.artBody h2 { font-size: clamp(1.7rem, 4vw, 3rem); max-width: 12em; }
+.artBody p { color: #e0e9fb; }
+.kicker { font-size: .88rem; font-weight: 650; }
+.icon { display: grid; place-items: center; width: 58px; height: 58px; border: 1px solid #dfe8ff90; border-radius: var(--radius); background: #dfe8ff1c; }
+.body { width: 100%; max-width: 34rem; margin: auto; padding: clamp(1.2rem, 5vw, 3.2rem); }
+.authHeading span { display: inline-flex; gap: .43rem; align-items: center; font-size: .82rem; font-weight: 650; color: var(--primary); }
+.authHeading p { margin-block-start: .4rem; color: var(--muted); }
+.password { position: relative; }
+.password input { padding-inline-end: 3rem; }
+.password button { position: absolute; inset-inline-end: 1px; inset-block-start: 1px; min-height: 42px; }
+.key { display: grid; gap: .35rem; padding: .6rem; background: var(--background); }
+.key bdi { font-family: monospace; }
+@media (max-width: 660px) {
+  .main { grid-template-columns: minmax(0,1fr); }
+  .art { padding-block: 1.15rem; }
+  .artBody { gap: .4rem; }
+  .icon { display: none; }
+}
+@media (max-width: 355px) {
+  .header :global(.brand small) { display: none; }
+  .header :global(.button) { padding-inline: .55rem; }
+}

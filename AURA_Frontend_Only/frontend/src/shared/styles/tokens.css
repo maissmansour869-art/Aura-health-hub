@@ -1,0 +1,30 @@
+:root {
+  --nav: #142649;
+  --primary: #2543aa;
+  --primary-hover: #1c3385;
+  --surface: #fff;
+  --background: #eff3fa;
+  --accent: #dfe8ff;
+  --ink: #132343;
+  --muted: #425777;
+  --border: #c6d3e8;
+  --field-border: #7788a4;
+  --focus: #1e60c5;
+  --danger: #8d253c;
+  --danger-bg: #fcebf0;
+  --success: #176345;
+  --success-bg: #e5f5ec;
+  --warning: #75490c;
+  --warning-bg: #fff1d2;
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --space-1: .35rem;
+  --space-2: .65rem;
+  --space-3: 1rem;
+  --space-4: 1.4rem;
+  --space-5: 2rem;
+  --shadow: 0 5px 16px #1323430a;
+  --font: Arial, "Segoe UI", sans-serif;
+}
+:root[lang=ar] { --font: "Segoe UI", Tahoma, Arial, sans-serif; }
