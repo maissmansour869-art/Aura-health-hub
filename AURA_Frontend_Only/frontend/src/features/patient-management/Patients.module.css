@@ -1,5 +1,0 @@
-.searchInputs { display: grid; grid-template-columns: minmax(9rem, .55fr) minmax(0, 1fr) max-content; gap: .75rem; align-items: end; }
-.full { grid-column: 1 / -1; }
-.formFields { display: grid; gap: .85rem; padding: 0; border: 0; }
-.resultsActions { margin-block-start: .65rem; }
-@media (max-width: 700px) { .searchInputs { grid-template-columns: minmax(0, 1fr); } .searchInputs > button { justify-self: start; } }

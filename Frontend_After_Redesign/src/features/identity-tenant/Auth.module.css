@@ -26,3 +26,31 @@
   .header :global(.brand small) { display: none; }
   .header :global(.button) { padding-inline: .55rem; }
 }
+
+.frame { background: #fff; grid-template-columns: minmax(0, .88fr) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.header { grid-column: 1; grid-row: 1; border: 0; padding: 1.55rem clamp(1.25rem, 4vw, 4.4rem); z-index: 1; flex-wrap: wrap; }
+.header :global(.button) { border-color: transparent; padding-inline: .5rem; }
+.main { display: contents; }
+.art {
+  grid-column: 2; grid-row: 1 / span 2; align-items: end;
+  min-height: 30rem; padding: clamp(1rem, 4vw, 4.5rem); color: var(--ink);
+  background: #e6f4ee url('/atlas-clinical.png') center 46% / cover no-repeat;
+  border-inline-start: 3px solid #64c8ad;
+}
+.art::before { opacity: 1; background: linear-gradient(0deg, #e8f7efed 0%, #edf8ef4f 23%, transparent 52%); }
+.artBody { max-width: 32rem; padding: .9rem 1.1rem; border: 1px solid #f6fffbbb; border-radius: var(--radius); background: #f7fffae8; }
+.artBody h2 { max-width: none; color: var(--ink); font-size: clamp(1.3rem, 3vw, 2.25rem); }
+.artBody p { color: var(--muted); }
+.artBody .kicker { color: var(--primary); }
+.icon { display: none; }
+.body { grid-column: 1; grid-row: 2; max-width: 38rem; padding: clamp(1.5rem, 5vw, 4.25rem); }
+.body :global(.stack) { gap: 1.22rem; }
+.authHeading h1 { margin-block: .52rem .6rem; }
+.authHeading p { max-inline-size: 39ch; }
+.password button { inset-block-start: 3px; }
+@media (max-width: 780px) {
+  .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
+  .header { padding: .8rem 1rem; }
+  .art { grid-column: 1; grid-row: 3; min-height: clamp(19rem, 66vw, 32rem); border-inline-start: 0; border-block-start: 3px solid #64c8ad; }
+  .body { width: min(100%, 32rem); padding: 1.15rem 1rem 2rem; }
+}

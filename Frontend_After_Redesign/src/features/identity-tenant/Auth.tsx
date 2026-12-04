@@ -10,7 +10,7 @@ import type { Enrollment, Session } from './session'
 import styles from './Auth.module.css'
 
 // Provide the shared branded layout for authentication and workspace selection.
-export function AuthFrame({ children }: { children: ReactNode }) {
+export function AuthFrame({ children, isLogin = false }: { children: ReactNode; isLogin?: boolean }) {
   const { t } = useTranslation()
   return <div className={styles.frame}>
     <header className={styles.header}><Brand /><LanguageButton /></header>
@@ -19,7 +19,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         <div className={styles.artBody}>
           <div className={styles.icon}><ShieldCheck aria-hidden="true" size={29} /></div>
           <p className={styles.kicker}>{t('identityAndAccess')}</p>
-          <h2>{t('loginTitle')}</h2>
+          <h2>{isLogin ? t('loginTitle').replaceAll('.', '') : t('loginTitle')}</h2>
           <p>{t('loginBody')}</p>
         </div>
       </div>
@@ -55,7 +55,7 @@ export function Login() {
   }
 
   const PasswordIcon = visible ? EyeOff : Eye
-  return <AuthFrame>
+  return <AuthFrame isLogin>
     <form className="stack" onSubmit={submit} aria-busy={busy}>
       <div className={styles.authHeading}><span><KeyRound aria-hidden="true" size={17} />{t('secure')}</span>
         <h1>{t('login')}</h1><p>{t('loginIntro')}</p></div>

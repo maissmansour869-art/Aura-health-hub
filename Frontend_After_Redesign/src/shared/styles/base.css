@@ -81,3 +81,54 @@ fieldset { margin: 0; min-width: 0; padding: .65rem; border: 1px solid var(--bor
   .panel { padding: .9rem; }
   .page-heading { flex-direction: column; }
 }
+
+/* Clinical Atlas palette and shared components. */
+:root {
+  --nav: #f5faf7;
+  --primary: #075c4b;
+  --primary-hover: #034838;
+  --surface: #fff;
+  --background: #f2f8f5;
+  --accent: #e4f5ee;
+  --ink: #123b39;
+  --muted: #45605d;
+  --border: #d7e4df;
+  --field-border: #8ca19b;
+  --focus: #007e69;
+  --radius-sm: 9px;
+  --radius: 15px;
+  --radius-lg: 20px;
+  --shadow: 0 8px 26px #154a3c09;
+  --font: "Segoe UI", Arial, sans-serif;
+}
+:root[lang=ar] { --font: "Segoe UI", Tahoma, Arial, sans-serif; }
+h1 { font-size: clamp(1.95rem, 3.6vw, 3.2rem); font-weight: 750; line-height: 1.14; }
+:root[lang=en] h1 { letter-spacing: -.05em; }
+h2 { font-size: clamp(1.13rem, 1.75vw, 1.4rem); }
+.brand { gap: .75rem; }
+.brand strong { color: #0c403c; letter-spacing: .085em; }
+.brand-mark {
+  width: 49px; height: 39px; border-radius: 0; background-color: transparent;
+  background-image: url('/atlas-mark.png'); background-size: 49px 39px;
+  background-position: 0 0; mix-blend-mode: multiply;
+}
+.brand-mark svg { visibility: hidden; }
+.button { padding-inline: 1.12rem; transition: background-color .18s, border-color .18s, box-shadow .18s; }
+.button-primary { background: linear-gradient(110deg, #087057, #075143); box-shadow: 0 3px 8px #0751431f; }
+.button-primary:hover:not(:disabled) { background: var(--primary-hover); }
+input:not([type=checkbox]), select { min-height: 48px; }
+.field label { color: var(--ink); margin-block-end: .38rem; }
+.panel { padding: clamp(1rem, 2.4vw, 1.6rem); }
+.panel > h2 { margin-block-end: .8rem; }
+.page-heading { border-inline-start: 0; padding-inline-start: 0; padding-block-end: 1rem; border-block-end: 1px solid var(--border); }
+.page-heading p { max-inline-size: 66ch; margin-block-start: .55rem; }
+.table-scroll { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+th { background: #eaf5ef; }
+tbody tr:nth-child(even) { background: #fbfdfc; }
+tbody tr:hover, tbody tr:focus-within { background: #e9f8f0; }
+tbody tr:last-child td { border-block-end: 0; }
+.empty { border-inline-start: 3px solid #77b09d; background: #f2faf6; padding: .8rem; border-radius: 5px; }
+.dialog-heading { border-block-end: 1px solid var(--border); padding-block-end: .65rem; }
+dialog { box-shadow: 0 18px 70px #173a3740; padding: clamp(1rem, 3vw, 1.7rem); }
+dialog::backdrop { background: #143b3855; backdrop-filter: blur(3px); }
+@media (prefers-reduced-motion: reduce) { .button { transition: none; } }

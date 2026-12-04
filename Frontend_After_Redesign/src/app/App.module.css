@@ -42,3 +42,54 @@
   .heroIcon svg { width: 24px; }
   .tiles { grid-template-columns: minmax(0, 1fr); }
 }
+
+.shell { grid-template-columns: minmax(12rem, 14.5rem) minmax(0, 1fr); background: radial-gradient(ellipse at 75% 4%, #fff, transparent 62%), var(--background); }
+.header { padding: 1rem clamp(.8rem, 3vw, 2.5rem); }
+.sidebar { background: #f6fbf8; color: var(--ink); border-inline-end: 1px solid var(--border); padding: 1.15rem .9rem; }
+.roleName { border-block-end-color: var(--border); color: var(--primary); }
+.sidebar nav a { border: 1px solid transparent; border-radius: var(--radius-sm); }
+.sidebar nav a[aria-current=page] { background: #dff3ea; color: #05483b; border-color: #a9d8c6; font-weight: 700; }
+.sidebar a:focus-visible { outline-color: var(--focus); }
+.content { max-width: 1400px; padding: clamp(1rem, 3.3vw, 3rem); }
+.hero { position: relative; overflow: hidden; min-height: clamp(10rem, 19vw, 15rem); background: linear-gradient(118deg, #fff 5%, #ecf8f1 76%, #d7efe5); padding: clamp(1rem, 3.2vw, 2.6rem); border-inline-start: 3px solid #42a68c; }
+.heroIcon { background: #fff; color: var(--primary); border: 1px solid #cfe7dd; box-shadow: 0 5px 25px #0e5c4c0c; }
+.tile, .pick { min-height: 5.5rem; border-block-start-width: 1px; border-radius: var(--radius); padding: 1.1rem; box-shadow: var(--shadow); }
+.tile:hover, .pick:hover { background: #edf9f2; }
+.accountSheet { box-shadow: 0 12px 30px #14443920; }
+@media (max-width: 800px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { border-inline-end: 0; border-block-end: 1px solid var(--border); padding: .5rem .65rem; }
+  .hero { min-height: 8.5rem; }
+}
+@media (max-width: 540px) {
+  .header { padding: .65rem; }
+  .pickGrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The existing doctor navigation becomes a compact masthead on wide screens. */
+@media (min-width: 1000px) {
+  .shell:has(.sidebar a[href$="/doctor/search"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .sidebar {
+    display: flex; align-items: center; gap: .85rem;
+    padding: .5rem max(1.35rem, calc((100% - 78rem) / 2));
+    border-inline-end: 0; border-block-end: 1px solid var(--border);
+  }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .roleName {
+    border-block-end: 0; border-inline-end: 1px solid var(--border); padding: .35rem .95rem .35rem .15rem;
+    padding-inline: .15rem .95rem;
+  }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .sidebar nav { display: flex; margin: 0; }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .content { max-width: 85rem; }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .content > :global(.stack):has(> .hero):has(form) {
+    grid-template-columns: minmax(0, 1.65fr) minmax(17rem, 1fr); gap: 1.4rem; align-items: start;
+  }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .content > :global(.stack):has(> .hero):has(form) > .hero {
+    grid-column: 2; grid-row: 1; align-items: flex-start; min-height: 15rem;
+  }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .content > :global(.stack):has(> .hero):has(form) > :global(.stack) {
+    grid-column: 1; grid-row: 1;
+  }
+  .shell:has(.sidebar a[href$="/doctor/search"]) .content > :global(.stack):has(> .hero):has(form) > :global(.stack) > :global(.panel) > h2 {
+    font-size: clamp(1.45rem, 2.4vw, 2rem);
+  }
+}
