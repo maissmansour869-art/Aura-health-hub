@@ -8,7 +8,9 @@ from typing import TypedDict, Unpack
 from uuid import UUID
 
 from django.db import DEFAULT_DB_ALIAS, transaction
-from django.db.models import F, Q, Prefetch, QuerySet, prefetch_related_objects
+from django.db.models import Exists, F, OuterRef, Q, Prefetch, QuerySet, prefetch_related_objects
+
+from backend.access_control.permissions import PATIENT, AccountRoleScope
 
 from .models import (
     MfaCredential,
@@ -81,9 +83,11 @@ class UserAccountRepository:
         """Clear the counter and lock after successful authentication or elapsed lockout."""
         return bool(self._accounts.filter(pk=user_id).update(failed_attempts=0, locked_until=None))
 
-    def list_users(self, *, tenant_id: int | None) -> list[UserAccount]:
+    def list_users(
+        self, *, tenant_id: int | None, role_scope: tuple[AccountRoleScope, ...] | None = None,
+    ) -> list[UserAccount]:
         """Return accounts inside the supplied administrative scope."""
-        return list(self._scoped(tenant_id).select_related("tenant", "patient").order_by("pk"))
+        return list(self._scoped(tenant_id, role_scope).select_related("tenant", "patient").order_by("pk"))
 
     def create_user(
         self, *, tenant_id: int | None, email: str, password_hash: str, status: str,
@@ -97,15 +101,21 @@ class UserAccountRepository:
             prefetch_related_objects([account], "tenant")
         return account
 
-    def get_user(self, public_uuid: UUID, *, tenant_id: int | None) -> UserAccount | None:
+    def get_user(
+        self, public_uuid: UUID, *, tenant_id: int | None, role_scope: tuple[AccountRoleScope, ...] | None = None,
+    ) -> UserAccount | None:
         """Resolve an account by UUID within the supplied scope."""
-        return self._scoped(tenant_id).select_related("tenant", "patient").filter(public_uuid=public_uuid).first()
+        accounts = self._scoped(tenant_id, role_scope).filter(public_uuid=public_uuid)
+        return accounts.select_related("tenant", "patient").first()
 
-    def update_user(self, public_uuid: UUID, *, tenant_id: int | None, **changes: Unpack[AccountChanges]) -> bool:
+    def update_user(
+        self, public_uuid: UUID, *, tenant_id: int | None,
+        role_scope: tuple[AccountRoleScope, ...] | None = None, **changes: Unpack[AccountChanges],
+    ) -> bool:
         """Change only allowed fields on an account in scope."""
         if changes.keys() - AccountChanges.__annotations__.keys():
             raise TypeError("Account update accepts email, full_name, and status.")
-        account = self._scoped(tenant_id).filter(public_uuid=public_uuid)
+        account = self._scoped(tenant_id, role_scope).filter(public_uuid=public_uuid)
         return bool(account.update(**changes)) if changes else account.exists()
 
     def create_patient_account(
@@ -124,9 +134,27 @@ class UserAccountRepository:
             prefetch_related_objects([account], "tenant")
             return account
 
-    def _scoped(self, tenant_id: int | None) -> QuerySet[UserAccount]:
-        """Select the requested tenant scope. None is an authorized global scope."""
-        return self._accounts if tenant_id is None else self._accounts.filter(tenant_id=tenant_id)
+    def _scoped(
+        self, tenant_id: int | None, role_scope: tuple[AccountRoleScope, ...] | None,
+    ) -> QuerySet[UserAccount]:
+        """Apply tenant and account-role restrictions to the same SQL query."""
+        accounts = self._accounts if tenant_id is None else self._accounts.filter(tenant_id=tenant_id)
+        if role_scope is None:
+            return accounts
+
+        assigned = self._accounts.filter(pk=OuterRef("pk"), userrole__isnull=False).alias(
+            assigned_role=F("userrole__role__name"),
+        )
+        # Keep linked patient accounts in scope without letting a staff role bypass the staff policy.
+        visible = Q(patient_id__isnull=False) & ~Q(Exists(assigned.exclude(assigned_role=PATIENT)))
+        for rule in role_scope:
+            required = {rule.required_role} if rule.required_role else rule.allowed_roles
+            visible |= (
+                Q(tenant_id__isnull=not rule.tenant_bound, patient_id__isnull=True)
+                & Q(Exists(assigned.filter(assigned_role__in=required)))
+                & ~Q(Exists(assigned.exclude(assigned_role__in=rule.allowed_roles)))
+            )
+        return accounts.filter(visible)
 
 
 class SessionRepository:

@@ -1,5 +1,6 @@
 ﻿"""Role grants and MFA session rules for approved Sprint 1 operations."""
 
+from dataclasses import dataclass
 from enum import Enum, auto
 from types import MappingProxyType
 
@@ -10,9 +11,34 @@ PHARMACIST = "Pharmacist"
 INSURANCE = "Insurance Reader"
 TENANT_ADMIN = "Tenant Administrator"
 SYSTEM_ADMIN = "System Administrator"
-STAFF = frozenset({DOCTOR, PHARMACIST, INSURANCE, TENANT_ADMIN, SYSTEM_ADMIN})
+FACILITY_STAFF = frozenset({DOCTOR, PHARMACIST, INSURANCE})
+STAFF = FACILITY_STAFF | {TENANT_ADMIN, SYSTEM_ADMIN}
 ADMIN = frozenset({SYSTEM_ADMIN, TENANT_ADMIN})
 APPROVED_ROLES = STAFF | {PATIENT}
+
+
+@dataclass(frozen=True)
+class AccountRoleScope:
+    """Describe the complete role set and tenant linkage allowed for a target account."""
+
+    tenant_bound: bool
+    allowed_roles: frozenset[str]
+    required_role: str | None = None
+
+    @property
+    def creation_roles(self) -> frozenset[str]:
+        """Restrict new administrator accounts to their administrative role."""
+        return frozenset({self.required_role}) if self.required_role else self.allowed_roles
+
+
+# Existing Tenant Administrators may also have ordinary staff roles.
+ACCOUNT_ROLE_SCOPES = MappingProxyType({
+    SYSTEM_ADMIN: (
+        AccountRoleScope(True, FACILITY_STAFF | {TENANT_ADMIN}, TENANT_ADMIN),
+        AccountRoleScope(False, frozenset({SYSTEM_ADMIN}), SYSTEM_ADMIN),
+    ),
+    TENANT_ADMIN: (AccountRoleScope(True, FACILITY_STAFF),),
+})
 
 
 class Permission(Enum):

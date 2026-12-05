@@ -1,4 +1,4 @@
-﻿"""REST contract tests for auth, patient data, and tenant administration."""
+"""REST contract tests for auth, patient data, and tenant administration."""
 
 from uuid import uuid4
 
@@ -65,6 +65,12 @@ def _staff(client, role_id, email, tenant_uuid=None):
     return reply.data["public_uuid"]
 
 
+def _facility_admin(root, roles, tenant_uuid, email):
+    """Provision a facility administrator before creating ordinary staff through the API."""
+    _staff(root, roles["Tenant Administrator"], email, tenant_uuid)
+    return _as_user(email)
+
+
 def test_error_contract_and_routes_before_credentials():
     """Protected routes expose normalized token errors and the audit API is read-only."""
     client = APIClient()
@@ -89,11 +95,12 @@ def test_current_user_identity_requires_active_session(installation):
     tenant = _tenant(root, "Role Clinic")
     roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
     email = "multi-role@example.invalid"
-    created = root.post("/api/v1/users/", {
-        "tenant_uuid": tenant, "email": email, "full_name": "Dual Role",
-        "password": "test-initial-password", "role_ids": [roles["Doctor"], roles["Tenant Administrator"]],
-    }, format="json")
-    assert created.status_code == 201
+    account_id = _staff(root, roles["Tenant Administrator"], email, tenant)
+    account = installation.users.find_by_email(email)
+    # Represent a legacy assignment without permitting new privileged mixed-role requests.
+    installation.roles.repository.assign_roles(account.pk, (roles["Doctor"],))
+    reply = root.patch(f"/api/v1/users/{account_id}/", {"full_name": "Dual Role"}, format="json")
+    assert reply.status_code == 200
     credentials = {"email": email, "password": "test-initial-password"}
     pending = APIClient()
     login = pending.post("/api/v1/auth/login/", credentials, format="json")
@@ -107,7 +114,7 @@ def test_current_user_identity_requires_active_session(installation):
     identity = active.get("/api/v1/auth/me/")
     assert identity.status_code == 200
     assert identity.data == {
-        "public_uuid": created.data["public_uuid"], "full_name": "Dual Role",
+        "public_uuid": account_id, "full_name": "Dual Role",
         "roles": ["Doctor", "Tenant Administrator"], "patient_uuid": None,
         "tenant_uuid": tenant, "tenant_name": "Role Clinic", "tenant_type": "Clinic",
     }
@@ -150,11 +157,9 @@ def test_administration_and_national_index_through_rest(installation, monkeypatc
     beta = _tenant(root, "Beta Clinic")
     assert root.get("/api/v1/tenants/").status_code == 200
     roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
-    _staff(root, roles["Tenant Administrator"], "alpha-admin@example.invalid", alpha)
-    _staff(root, roles["Tenant Administrator"], "beta-admin@example.invalid", beta)
-    _staff(root, roles["Doctor"], "beta-doctor@example.invalid", beta)
-    admin = _as_user("alpha-admin@example.invalid")
-    outsider = _as_user("beta-admin@example.invalid")
+    admin = _facility_admin(root, roles, alpha, "alpha-admin@example.invalid")
+    outsider = _facility_admin(root, roles, beta, "beta-admin@example.invalid")
+    _staff(outsider, roles["Doctor"], "beta-doctor@example.invalid")
     doctor_uuid = _staff(admin, roles["Doctor"], "doctor@example.invalid")
     assert client_codes(admin.get("/api/v1/users/"), doctor_uuid)
     assert not client_codes(outsider.get("/api/v1/users/"), doctor_uuid)
@@ -238,7 +243,14 @@ def test_administration_and_national_index_through_rest(installation, monkeypatc
 
     patient_credentials = {"email": "patient@example.invalid", "password": "test-initial-password"}
     assert outsider.post(path + "account/", patient_credentials, format="json").status_code == 404
-    assert admin.post(path + "account/", patient_credentials, format="json").status_code == 201
+    linked = admin.post(path + "account/", patient_credentials, format="json")
+    assert linked.status_code == 201
+    patient_account_id = linked.data["public_uuid"]
+    assert client_codes(admin.get("/api/v1/users/"), patient_account_id)
+    assert client_codes(root.get("/api/v1/users/"), patient_account_id)
+    assert root.patch(
+        f"/api/v1/users/{patient_account_id}/", {"full_name": "Patient account"}, format="json",
+    ).status_code == 200
     patient = _as_user("patient@example.invalid", mfa=False)
     own_identity = patient.get("/api/v1/auth/me/")
     assert own_identity.status_code == 200
@@ -316,7 +328,8 @@ def test_restricted_staff_require_mfa_and_cannot_read_patient_index_or_audit(ins
     tenant = _tenant(root, "Restricted-role test facility")
     roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
     email = "restricted@example.invalid"
-    _staff(root, roles[role], email, tenant)
+    admin = _facility_admin(root, roles, tenant, "restricted-admin@example.invalid")
+    _staff(admin, roles[role], email)
     client = _as_user(email)
     for path in (f"/api/v1/patients/{uuid4()}/", "/api/v1/audit-logs/"):
         reply = client.get(path)
@@ -407,9 +420,11 @@ def test_duplicate_review_is_scoped_current_and_cannot_override_identifiers(inst
     alpha = _tenant(root, "Review Alpha")
     beta = _tenant(root, "Review Beta")
     roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
-    for email, tenant in (("review@example.invalid", alpha), ("other-review@example.invalid", alpha),
-                          ("outside-review@example.invalid", beta)):
-        _staff(root, roles["Doctor"], email, tenant)
+    alpha_admin = _facility_admin(root, roles, alpha, "review-alpha-admin@example.invalid")
+    beta_admin = _facility_admin(root, roles, beta, "review-beta-admin@example.invalid")
+    _staff(alpha_admin, roles["Doctor"], "review@example.invalid")
+    _staff(alpha_admin, roles["Doctor"], "other-review@example.invalid")
+    _staff(beta_admin, roles["Doctor"], "outside-review@example.invalid")
     doctor = _as_user("review@example.invalid")
     other_doctor = _as_user("other-review@example.invalid")
     outsider = _as_user("outside-review@example.invalid")
@@ -479,7 +494,8 @@ def test_confirmed_duplicate_review_retries_one_uuid_and_audits_once(installatio
     root = _as_user("root@example.invalid")
     tenant = _tenant(root, "Retry Review Clinic")
     roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
-    _staff(root, roles["Doctor"], "review-retry@example.invalid", tenant)
+    admin = _facility_admin(root, roles, tenant, "review-retry-admin@example.invalid")
+    _staff(admin, roles["Doctor"], "review-retry@example.invalid")
     doctor = _as_user("review-retry@example.invalid")
     endpoint = "/api/v1/patients/"
     fields = {"full_name": "Another Shared Name", "date_of_birth": "1994-06-05",
@@ -515,3 +531,84 @@ def test_confirmed_duplicate_review_retries_one_uuid_and_audits_once(installatio
         assert len(installation.audit.repository.list_events(
             tenant_id=owner.tenant_id, user_id=owner.pk, action=action, entity_id=public_uuid,
         )) == 1
+
+
+@pytest.mark.live_databases
+def test_staff_administration_separates_system_and_facility_accounts(installation):
+    """Enforce target role and tenant scope without side effects on denied writes."""
+    root = _as_user("root@example.invalid")
+    alpha = _tenant(root, "Staff Alpha")
+    beta = _tenant(root, "Staff Beta")
+    roles = {row["name"]: row["role_id"] for row in root.get("/api/v1/roles/").data}
+    users = "/api/v1/users/"
+    manager_id = _staff(root, roles["Tenant Administrator"], "staff-manager@example.invalid", alpha)
+    other_manager_id = _staff(root, roles["Tenant Administrator"], "other-manager@example.invalid", beta)
+    manager = _as_user("staff-manager@example.invalid")
+    other_manager = _as_user("other-manager@example.invalid")
+    ordinary = ("Doctor", "Pharmacist", "Insurance Reader")
+    staff = {
+        role: _staff(manager, roles[role], f"staff-{index}@example.invalid")
+        for index, role in enumerate(ordinary)
+    }
+    doctor_id = staff["Doctor"]
+    doctor = _as_user("staff-0@example.invalid")
+    foreign_id = _staff(other_manager, roles["Doctor"], "foreign-staff@example.invalid")
+    other_admin = installation.users.find_by_email("other-manager@example.invalid")
+    installation.roles.repository.assign_roles(other_admin.pk, (roles["Doctor"],))
+
+    def listed(client):
+        reply = client.get(users)
+        assert reply.status_code == 200
+        return {str(row["public_uuid"]) for row in reply.data}
+
+    assert {manager_id, other_manager_id} <= listed(root)
+    assert listed(root).isdisjoint([*staff.values(), foreign_id])
+    assert listed(manager) == set(staff.values())
+    assert foreign_id in listed(other_manager)
+    assert other_manager_id not in listed(other_manager)
+
+    before = root.get("/api/v1/audit-logs/").data
+    for client, target in ((root, doctor_id), (manager, foreign_id), (manager, manager_id)):
+        for change in ({"full_name": "Denied"}, {"status": "Inactive"}):
+            reply = client.patch(f"{users}{target}/", change, format="json")
+            assert reply.status_code == 404 and reply.data["error"]["code"] == "NOT_FOUND"
+    for index, (client, names, tenant_uuid, code) in enumerate((
+        *((root, [role], alpha, 422) for role in ordinary),
+        (root, ["Tenant Administrator", "Doctor"], alpha, 422),
+        (manager, ["Doctor", "System Administrator"], alpha, 422),
+        (manager, ["Tenant Administrator"], alpha, 422),
+        (manager, ["Doctor", "Tenant Administrator"], alpha, 422),
+        (manager, ["Doctor"], beta, 404),
+    )):
+        email = f"denied-staff-{index}@example.invalid"
+        reply = client.post(users, {
+            "email": email, "password": "test-initial-password", "tenant_uuid": tenant_uuid,
+            "role_ids": [roles[name] for name in names],
+        }, format="json")
+        assert reply.status_code == code, reply.data
+        assert installation.users.find_by_email(email) is None
+
+    reply = root.post(users, {
+        "email": "staff-0@example.invalid", "password": "test-initial-password", "tenant_uuid": alpha,
+        "role_ids": [roles["Doctor"]],
+    }, format="json")
+    assert reply.status_code == 422 and reply.data["error"]["code"] == "VALIDATION_FAILED"
+
+    assert root.get("/api/v1/audit-logs/").data == before
+    for email in ("staff-0@example.invalid", "foreign-staff@example.invalid", "staff-manager@example.invalid"):
+        account = installation.users.find_by_email(email)
+        assert account.status == "Active" and account.full_name is None
+    assert doctor.get("/api/v1/auth/me/").status_code == 200
+
+    assert manager.patch(f"{users}{doctor_id}/", {"full_name": "Updated"}, format="json").data["full_name"] == "Updated"
+    reply = root.patch(f"{users}{other_manager_id}/", {"full_name": "Updated admin"}, format="json")
+    assert reply.status_code == 200 and reply.data["full_name"] == "Updated admin"
+    for client, target, target_client in ((manager, doctor_id, doctor), (root, other_manager_id, other_manager)):
+        reply = client.patch(f"{users}{target}/", {"status": "Inactive"}, format="json")
+        assert reply.status_code == 200 and reply.data["status"] == "Inactive"
+        assert target_client.get("/api/v1/auth/me/").status_code == 401
+    assert {role.name for role in installation.roles.repository.roles_for_user(other_admin.pk)} == {
+        "Doctor", "Tenant Administrator",
+    }
+    events = root.get("/api/v1/audit-logs/", {"action": "USER_DEACTIVATED"}).data
+    assert {str(event["entity_id"]) for event in events} >= {doctor_id, other_manager_id}

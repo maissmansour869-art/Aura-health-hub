@@ -437,17 +437,19 @@ class AccountService(IAuth, IAccounts):
                 raise ServiceError("VALIDATION_FAILED", "Tenant thresholds must be positive integers.", [field])
 
     def list_users(self, actor):
-        """Limit a tenant administrator's list to their own facility."""
-        return self.users.list_users(tenant_id=self.roles.admin_scope(actor, Permission.MANAGE_USERS))
+        """Return only the account types the administrator can manage in scope."""
+        tenant_id, role_scope = self.roles.staff_account_scope(actor)
+        return self.users.list_users(tenant_id=tenant_id, role_scope=role_scope)
 
     def create_user(self, actor, data, ip):
         """Create a staff account and its authorized assignments atomically."""
-        scope = self.roles.admin_scope(actor, Permission.MANAGE_USERS)
+        scope, role_scope = self.roles.staff_account_scope(actor)
         tenant_uuid = data.get("tenant_uuid")
         tenant = self.tenants.get_tenant(tenant_uuid) if tenant_uuid else None
         if tenant_uuid and (not tenant or (scope is not None and scope != tenant.pk)):
             raise ServiceError("NOT_FOUND", "Tenant not found.")
         tenant_id = scope if scope is not None else tenant.pk if tenant else None
+        role_ids = self.roles.validate_staff_roles(data["role_ids"], tenant_id=tenant_id, role_scope=role_scope)
         email = _email(data["email"])
         password_hash = _password_hash(data["password"])
         try:
@@ -456,7 +458,7 @@ class AccountService(IAuth, IAccounts):
                     tenant_id=tenant_id, email=email, password_hash=password_hash, status="Active",
                     full_name=data.get("full_name"),
                 )
-                self.roles.assign_staff_roles(actor, user.pk, data["role_ids"], tenant_id=tenant_id)
+                self.roles.assign_staff_roles(user.pk, role_ids)
                 self.audit.record("USER_CREATED", "User", user.public_uuid, ip, user=actor.user)
         except IntegrityError as exc:
             raise ServiceError("ALREADY_EXISTS", "Account already exists.") from exc
@@ -464,7 +466,7 @@ class AccountService(IAuth, IAccounts):
 
     def update_user(self, actor, public_uuid, data, ip):
         """Update a scoped account and revoke its sessions when deactivated."""
-        scope = self.roles.admin_scope(actor, Permission.MANAGE_USERS)
+        scope, role_scope = self.roles.staff_account_scope(actor)
         changes = dict(data)
         if "email" in changes:
             changes["email"] = _email(changes["email"])
@@ -472,9 +474,9 @@ class AccountService(IAuth, IAccounts):
             raise ServiceError("VALIDATION_FAILED", "Invalid account status.", ["status"])
         try:
             with atomic_sql(self.using):
-                if not self.users.update_user(public_uuid, tenant_id=scope, **changes):
+                if not self.users.update_user(public_uuid, tenant_id=scope, role_scope=role_scope, **changes):
                     raise ServiceError("NOT_FOUND", "Account not found.")
-                user = self.users.get_user(public_uuid, tenant_id=scope)
+                user = self.users.get_user(public_uuid, tenant_id=scope, role_scope=role_scope)
                 if changes.get("status") == "Inactive":
                     self.sessions.revoke_user_sessions(user.pk, at=timezone.now(), reason="Inactive")
                     self.audit.record("USER_DEACTIVATED", "User", public_uuid, ip, user=actor.user)

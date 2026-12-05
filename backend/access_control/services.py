@@ -7,7 +7,8 @@ from django.db import DEFAULT_DB_ALIAS
 
 from backend.aura_health_hub.errors import ServiceError
 from .permissions import (
-    APPROVED_ROLES, DOCTOR, PATIENT, PERMISSION_ROLES, STAFF, SYSTEM_ADMIN, Permission, allows_pending_mfa,
+    ACCOUNT_ROLE_SCOPES, APPROVED_ROLES, DOCTOR, PATIENT, PERMISSION_ROLES, SYSTEM_ADMIN, TENANT_ADMIN,
+    AccountRoleScope, Permission, allows_pending_mfa,
 )
 from .repositories import RoleRepository
 
@@ -103,16 +104,27 @@ class AccessService(IAccess):
             permitted -= {SYSTEM_ADMIN}
         return [role for role in self.repository.list_roles() if role.name in permitted]
 
-    def assign_staff_roles(self, actor, user_id, role_ids, *, tenant_id):
-        """Validate the complete assignment and reject privilege escalation."""
-        ids = set(role_ids)
-        allowed = {
-            role.pk for role in self.list_roles(actor)
-            if role.name in STAFF and (role.name == SYSTEM_ADMIN) == (tenant_id is None)
-        }
+    def staff_account_scope(self, actor) -> tuple[int | None, tuple[AccountRoleScope, ...]]:
+        """Resolve the tenant boundary and target-role rules for account management."""
+        tenant_id = self.admin_scope(actor, Permission.MANAGE_USERS)
+        admin_role = SYSTEM_ADMIN if tenant_id is None else TENANT_ADMIN
+        return tenant_id, ACCOUNT_ROLE_SCOPES[admin_role]
+
+    def validate_staff_roles(self, role_ids, *, tenant_id, role_scope) -> frozenset[int]:
+        """Resolve the complete role selection against the authorized creation scope."""
+        allowed_names = next(
+            (rule.creation_roles for rule in role_scope if rule.tenant_bound == (tenant_id is not None)),
+            frozenset(),
+        )
+        ids = frozenset(role_ids)
+        allowed = {role.pk for role in self.repository.list_roles() if role.name in allowed_names}
         if not ids or not ids <= allowed:
             raise ServiceError("VALIDATION_FAILED", "Select valid staff roles.", ["role_ids"])
-        self.repository.assign_roles(user_id, ids)
+        return ids
+
+    def assign_staff_roles(self, user_id, validated_role_ids: frozenset[int]):
+        """Persist the validated role selection for a newly created account."""
+        self.repository.assign_roles(user_id, validated_role_ids)
 
     def assign_patient_role(self, user_id):
         """Assign the documented Patient role in the provisioning transaction."""
