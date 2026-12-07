@@ -1,0 +1,14 @@
+.searchInputs { display: grid; grid-template-columns: minmax(9rem, .55fr) minmax(0, 1fr) max-content; gap: .75rem; align-items: end; }
+.full { grid-column: 1 / -1; }
+.formFields { display: grid; gap: .85rem; padding: 0; border: 0; }
+.resultsActions { margin-block-start: .65rem; }
+@media (max-width: 700px) { .searchInputs { grid-template-columns: minmax(0, 1fr); } .searchInputs > button { justify-self: start; } }
+
+.searchInputs { grid-template-columns: minmax(0, 1fr) max-content; }
+.searchInputs > div:first-child { grid-column: 1 / -1; max-inline-size: 24rem; }
+.searchInputs > button { min-height: 48px; }
+:global(.panel):has(.searchInputs) { background: linear-gradient(110deg, #fff 35%, #f5fbf7); }
+:global(.panel):has(> :global(.detail-list)) { background: linear-gradient(115deg, #f8fffb, #e0f5eb); }
+:global(.detail-list) { padding: .5rem 0; gap: .9rem 1.4rem; }
+@media (max-width: 700px) { .searchInputs { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { :global(.detail-list) { grid-template-columns: minmax(0, 1fr); gap: .18rem; } :global(.detail-list dd) { margin-block-end: .5rem; } }
