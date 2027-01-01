@@ -1,0 +1,39 @@
+@font-face {
+  font-family: Cairo;
+  src: url('/cairo.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+}
+
+:root {
+  --nav: #f4faf9;
+  --primary: #08695f;
+  --primary-hover: #07534e;
+  --surface: #fff;
+  --background: #eff6f6;
+  --accent: #e2f4f0;
+  --ink: #152d48;
+  --muted: #45616f;
+  --border: #cfdfdf;
+  --field-border: #78949b;
+  --focus: #087c71;
+  --danger: #8d253c;
+  --danger-bg: #fcebf0;
+  --success: #176345;
+  --success-bg: #e5f5ec;
+  --warning: #75490c;
+  --warning-bg: #fff1d2;
+  --radius-sm: 9px;
+  --radius: 15px;
+  --radius-lg: 20px;
+  --space-1: .35rem;
+  --space-2: .65rem;
+  --space-3: 1rem;
+  --space-4: 1.4rem;
+  --space-5: 2rem;
+  --shadow: 0 2px 4px #152d4806, 0 12px 30px #152d480b;
+  --font: "Segoe UI", Arial, sans-serif;
+  --font-arabic: Cairo, "Segoe UI", Tahoma, Arial, sans-serif;
+}
+:root:lang(ar) { --font: var(--font-arabic); }

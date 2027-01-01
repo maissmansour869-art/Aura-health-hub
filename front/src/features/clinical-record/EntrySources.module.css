@@ -1,0 +1,129 @@
+.filters {
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  background: var(--nav);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.filters :global(.form-grid) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.timeline {
+  --marker-size: clamp(2rem, 5vw, 2.65rem);
+  --marker-offset: .85rem;
+  --connector: clamp(.55rem, 2vw, 1rem);
+  --event-gap: .9rem;
+  --rail: #97bbb7;
+  display: grid;
+  gap: var(--event-gap);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.event {
+  --event-ink: var(--primary-hover);
+  --event-fill: var(--accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--marker-size) minmax(0, 1fr);
+  gap: var(--connector);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.event[data-kind="encounter"] { --event-ink: #075d59; --event-fill: #dff3ef; }
+.event[data-kind="diagnosis"] { --event-ink: #31468a; --event-fill: #e9edff; }
+.event[data-kind="medication"] { --event-ink: #65357e; --event-fill: #f3e8fa; }
+.event[data-kind="medical_procedure"] { --event-ink: #80501d; --event-fill: #fff0dc; }
+
+.event:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--marker-size) / 2 - 1px);
+  inset-block-start: calc(var(--marker-offset) + var(--marker-size) / 2);
+  inline-size: 2px;
+  block-size: calc(100% + var(--event-gap));
+  background: var(--rail);
+}
+
+.marker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  inline-size: var(--marker-size);
+  block-size: var(--marker-size);
+  margin-block-start: var(--marker-offset);
+  border: 1px solid var(--event-ink);
+  border-radius: 50%;
+  background: var(--event-fill);
+  color: var(--event-ink);
+}
+
+.card {
+  position: relative;
+  min-inline-size: 0;
+  padding: .8rem clamp(.8rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.card::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(-1px - var(--connector));
+  inset-block-start: calc(var(--marker-offset) + var(--marker-size) / 2 - 1px);
+  inline-size: var(--connector);
+  border-block-start: 2px solid var(--rail);
+}
+
+.date {
+  color: var(--muted);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+  margin-block-end: .25rem;
+}
+
+.title {
+  color: var(--event-ink);
+  font-size: 1.06rem;
+  font-weight: 750;
+}
+
+.details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.details > summary::-webkit-details-marker { display: none; }
+.details[open] > summary svg { transform: rotate(180deg); }
+
+.content {
+  margin-block-start: .65rem;
+  padding: .7rem;
+  border-radius: var(--radius-sm);
+  background: var(--nav);
+}
+
+.sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .35rem 1rem;
+  margin: .64rem 0 0;
+  padding-block-start: .55rem;
+  border-block-start: 1px solid var(--border);
+  font-size: .86rem;
+}
+
+.sources dt { color: var(--muted); }
+.sources dd { margin: 0; font-weight: 650; }
